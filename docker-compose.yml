@@ -1,0 +1,18 @@
+version: "3.9"
+services:
+  outlook-monitor:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL}
+      - TENANT_ID=${TENANT_ID}
+      - CLIENT_ID=${CLIENT_ID}
+      - CLIENT_SECRET=${CLIENT_SECRET}
+      - TARGET_USER=${TARGET_USER}
+      - WEBHOOK_CLIENT_STATE=${WEBHOOK_CLIENT_STATE}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - LOG_PRETTY=${LOG_PRETTY:-false}
+    restart: unless-stopped

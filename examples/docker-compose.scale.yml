@@ -1,0 +1,182 @@
+# Exemplo de Docker Compose para escalar horizontalmente
+version: "3.9"
+
+services:
+  # Load Balancer / API Gateway
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf
+    depends_on:
+      - monitor-1
+      - monitor-2
+      - monitor-3
+    restart: unless-stopped
+
+  # Redis para queue compartilhada (se usar multi-tenant)
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+
+  # PostgreSQL para persistência
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: outlook_monitor
+      POSTGRES_USER: monitor
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  # Instância 1 - Usuários 1-10
+  monitor-1:
+    build: .
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL}
+      - TENANT_ID=${TENANT_ID}
+      - CLIENT_ID=${CLIENT_ID}
+      - CLIENT_SECRET=${CLIENT_SECRET}
+      - TARGET_USERS=${USERS_BATCH_1} # user1@empresa.com,user2@empresa.com,...
+      - WEBHOOK_CLIENT_STATE=${WEBHOOK_CLIENT_STATE}
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=postgresql://monitor:${DB_PASSWORD}@postgres:5432/outlook_monitor
+      - INSTANCE_ID=monitor-1
+    depends_on:
+      - redis
+      - postgres
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+
+  # Instância 2 - Usuários 11-20
+  monitor-2:
+    build: .
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL}
+      - TENANT_ID=${TENANT_ID}
+      - CLIENT_ID=${CLIENT_ID}
+      - CLIENT_SECRET=${CLIENT_SECRET}
+      - TARGET_USERS=${USERS_BATCH_2} # user11@empresa.com,user12@empresa.com,...
+      - WEBHOOK_CLIENT_STATE=${WEBHOOK_CLIENT_STATE}
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=postgresql://monitor:${DB_PASSWORD}@postgres:5432/outlook_monitor
+      - INSTANCE_ID=monitor-2
+    depends_on:
+      - redis
+      - postgres
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+
+  # Instância 3 - Usuários 21-30
+  monitor-3:
+    build: .
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL}
+      - TENANT_ID=${TENANT_ID}
+      - CLIENT_ID=${CLIENT_ID}
+      - CLIENT_SECRET=${CLIENT_SECRET}
+      - TARGET_USERS=${USERS_BATCH_3} # user21@empresa.com,user22@empresa.com,...
+      - WEBHOOK_CLIENT_STATE=${WEBHOOK_CLIENT_STATE}
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=postgresql://monitor:${DB_PASSWORD}@postgres:5432/outlook_monitor
+      - INSTANCE_ID=monitor-3
+    depends_on:
+      - redis
+      - postgres
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+
+  # Worker dedicado para processamento pesado
+  worker:
+    build: .
+    environment:
+      - NODE_ENV=production
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=postgresql://monitor:${DB_PASSWORD}@postgres:5432/outlook_monitor
+      - WORKER_MODE=true # Flag para rodar apenas como worker
+    depends_on:
+      - redis
+      - postgres
+    restart: unless-stopped
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.25'
+
+  # Monitoring
+  prometheus:
+    image: prom/prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+    volumes:
+      - grafana_data:/var/lib/grafana
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  postgres_data:
+  grafana_data:
+
+# Exemplo de .env para este setup:
+# 
+# # Database
+# DB_PASSWORD=secure_password_here
+# GRAFANA_PASSWORD=admin_password_here
+# 
+# # Microsoft Graph
+# PUBLIC_BASE_URL=https://seu-dominio.com
+# TENANT_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+# CLIENT_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+# CLIENT_SECRET=your_client_secret
+# WEBHOOK_CLIENT_STATE=super_secret_string
+# 
+# # Usuários por instância (máximo 10 por batch para performance)
+# USERS_BATCH_1=user1@empresa.com,user2@empresa.com,user3@empresa.com,user4@empresa.com,user5@empresa.com
+# USERS_BATCH_2=user6@empresa.com,user7@empresa.com,user8@empresa.com,user9@empresa.com,user10@empresa.com
+# USERS_BATCH_3=user11@empresa.com,user12@empresa.com,user13@empresa.com,user14@empresa.com,user15@empresa.com
+
+# Como usar:
+# 
+# 1. Configurar variáveis no .env
+# 2. docker-compose -f docker-compose.scale.yml up -d
+# 3. Escalar conforme necessário:
+#    docker-compose -f docker-compose.scale.yml up -d --scale worker=5
+# 4. Monitorar via Grafana: http://localhost:3001
